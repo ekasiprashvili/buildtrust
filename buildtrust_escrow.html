@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BuildTrust Escrow — TBC Bank & m² Enterprise Integration</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Georgian:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<script>
+tailwind.config = { theme: { extend: {
+  fontFamily: { sans: ['"Noto Sans Georgian"', '"Inter"', 'sans-serif'], mono: ['"JetBrains Mono"', 'monospace'] },
+  colors: { tbc: { blue: '#00A3E0', dark: '#0F2744', navy: '#0A192F', light: '#E6F6FC', hover: '#0088BC' } }
+} } }
+</script>
+<style>
+body { font-family: 'Noto Sans Georgian','Inter',sans-serif; background:#F4F7FA; color:#0F2744; }
+.mono-code { font-family:'JetBrains Mono',monospace; }
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track { background:#0A192F; }
+::-webkit-scrollbar-thumb { background:#1E3A5F; border-radius:3px; }
+::-webkit-scrollbar-thumb:hover { background:#00A3E0; }
+.no-scrollbar::-webkit-scrollbar { display:none; }
+.no-scrollbar { scrollbar-width:none; }
+@keyframes pulse-border { 0%,100% { border-color:rgba(0,163,224,.4); } 50% { border-color:rgba(0,163,224,1); } }
+.active-stage-glow { animation:pulse-border 2.5s infinite; }
+@keyframes slideIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
+.log-entry { animation:slideIn .3s ease-out forwards; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+<div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-md pointer-events-none"></div>
+
+<header class="bg-[#0F2744] text-white shadow-lg sticky top-0 z-40 border-b border-slate-700/60">
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5">
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#00A3E0] to-blue-600 flex items-center justify-center shadow-md shadow-sky-500/20">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">BuildTrust <span class="text-[#00A3E0]">Escrow</span></h1>
+              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-sky-500/15 text-[#00A3E0] border border-sky-500/30">v2.5 Prototype</span>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-slate-300 mt-0.5">
+              <span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span>
+              <span class="mono-code text-[11px] text-slate-300">Hyperledger Besu Consortium • TBC Bank API (სიმულაცია)</span>
+            </div>
+          </div>
+        </div>
+        <button onclick="resetSimulation()" class="lg:hidden px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-600 transition">თავიდან</button>
+      </div>
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <div class="bg-[#0A192F] p-1 rounded-xl border border-slate-700/80 flex overflow-x-auto no-scrollbar gap-1" id="role-tabs"></div>
+        <button onclick="resetSimulation()" title="სიმულაციის საწყის მდგომარეობაში დაბრუნება" class="hidden lg:flex px-3 py-2 text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-600/80 transition items-center gap-1.5 shrink-0">
+          <span class="text-[#00A3E0]">↻</span><span>რესეტი</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div id="role-banner" class="bg-gradient-to-r from-sky-50 to-indigo-50/60 border-b border-sky-200/80">
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+    <div class="flex items-center gap-2.5">
+      <span id="role-badge-icon" class="w-7 h-7 rounded-lg bg-[#00A3E0] text-white flex items-center justify-center font-bold shadow-sm"></span>
+      <div>
+        <span class="text-slate-500">აქტიური სესია:</span>
+        <strong id="role-banner-title" class="text-[#0F2744] font-bold ml-1"></strong>
+        <span id="role-banner-did" class="mono-code text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-600 ml-2 hidden md:inline-block"></span>
+      </div>
+    </div>
+    <p id="role-banner-hint" class="text-slate-600 font-medium text-xs"></p>
+  </div>
+</div>
+
+<main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+
+  <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">სმარტ-კონტრაქტი</span>
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-[#00A3E0] border border-sky-200">B2B Escrow</span>
+      </div>
+      <div class="mono-code text-base font-bold text-[#0F2744] truncate">#SC-2026-M2-048</div>
+      <div class="text-sm text-slate-600 font-medium mt-1">„მზიური თაუერსი - ბლოკი B“</div>
+      <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <span>საერთო ბიუჯეტი:</span><span class="font-bold text-[#0F2744]">450,000.00 ₾</span>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm relative overflow-hidden">
+      <div class="absolute right-0 top-0 w-24 h-24 bg-[#00A3E0]/5 rounded-bl-full -mr-4 -mt-4"></div>
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">TBC ესქროუ ბალანსი</span>
+        <span class="w-7 h-7 rounded-lg bg-[#00A3E0]/10 text-[#00A3E0] flex items-center justify-center">🔒</span>
+      </div>
+      <div id="kpi-locked" class="text-2xl font-extrabold text-[#0F2744] tracking-tight">330,000.00 ₾</div>
+      <div class="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[#00A3E0]"></span><span>დაბლოკილია TBC API სპეც-ანგარიშზე</span></div>
+      <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+        <span class="text-slate-500">IBAN:</span><span class="mono-code text-slate-600">GE89TB7000000360800912</span>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">ჩარიცხულია კონტრაქტორზე</span>
+        <span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">✓</span>
+      </div>
+      <div id="kpi-paid" class="text-2xl font-extrabold text-emerald-600 tracking-tight">120,000.00 ₾</div>
+      <div class="text-xs text-slate-500 mt-1">შპს „მონოლით გრუპი“ (ს/ნ 405291844)</div>
+      <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+        <span class="text-slate-500">პირგასამტეხლო:</span>
+        <span id="kpi-penalty-amount" class="font-semibold text-slate-700">0.00 ₾</span>
+      </div>
+      <div class="mt-1.5 flex items-center justify-between text-xs">
+        <span class="text-slate-500">დაუბრუნდა m²-ს:</span>
+        <span id="kpi-returned-dev" class="font-semibold text-slate-700">0.00 ₾</span>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">ქსელის სტატუსი</span>
+        <span id="kpi-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">ეტაპი 2 მიმდინარე</span>
+      </div>
+      <div class="flex items-center gap-2 mt-1">
+        <span class="text-sm font-semibold text-slate-600">Block:</span>
+        <span id="kpi-block-num" class="mono-code text-lg font-bold text-[#0F2744]">#1,482,910</span>
+      </div>
+      <div class="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+        <span>Hash:</span>
+        <span id="kpi-block-hash" class="mono-code text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 truncate">0x8f4e9c2a...71b04d</span>
+      </div>
+      <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+        <span class="text-slate-500">კონსენსუსი:</span>
+        <span class="font-semibold text-[#00A3E0]">QBFT (0 Gas Fee)</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div class="lg:col-span-8 space-y-6">
+
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+          <h2 class="text-sm font-bold text-[#0F2744]">⚡ სმარტ-კონტრაქტის სასიცოცხლო ციკლი (ეტაპი 2)</h2>
+          <span class="text-xs text-slate-500">გადართეთ როლები ზედა პანელიდან მოქმედებების შესასრულებლად</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs" id="lifecycle-stepper"></div>
+      </div>
+
+      <div id="arbitration-panel" class="hidden bg-white rounded-2xl border-2 border-rose-500/80 shadow-lg overflow-hidden">
+        <div class="bg-gradient-to-r from-[#0F2744] via-slate-900 to-rose-950 text-white p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-xl">⚖️</div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-base sm:text-lg font-bold">დეცენტრალიზებული საარბიტრაჟო პანელი (Staked Oracle)</h3>
+                  <span id="dispute-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500 text-white">აქტიური დავა</span>
+                </div>
+                <p class="text-xs text-slate-300 mt-0.5">5 აკრედიტებული ინჟინერი • Schelling Point კონსენსუსი • Slashing: -25% (500 ₾) მხოლოდ 4/1 კენჭისყრისას</p>
+              </div>
+            </div>
+            <div class="text-right bg-white/10 px-3 py-1.5 rounded-xl border border-white/15">
+              <div class="text-[11px] text-slate-300">სადავო თანხა (ეტაპი 2)</div>
+              <div id="dispute-amount-display" class="text-base font-bold text-white">180,000.00 ₾</div>
+            </div>
+          </div>
+        </div>
+        <div class="p-5 bg-slate-50/70">
+          <div class="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div>
+              <span class="font-bold text-rose-800">დავის საფუძველი (m² Development):</span>
+              <span class="text-rose-700 ml-1">მე-4 სართულის გადახურვის ფილის ბეტონის სიმტკიცისა და არმირების ნახაზთან შესაბამისობის გადამოწმება.</span>
+            </div>
+            <span class="mono-code text-[11px] text-rose-600 shrink-0">IPFS: QmX9a...4f2E</span>
+          </div>
+          <div class="mb-4 p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 flex flex-wrap gap-x-5 gap-y-1">
+            <span>დავის საფასური (1.5%): <strong id="dispute-fee-display">2,700.00 ₾</strong> — იხდის მომჩივანი (m²)</span>
+            <span>ექსპერტებს (80%): <strong id="dispute-fee-experts">2,160.00 ₾</strong></span>
+            <span>პლატფორმას (20%): <strong id="dispute-fee-platform">540.00 ₾</strong></span>
+          </div>
+          <div class="space-y-3" id="arbitrators-list"></div>
+          <div class="mt-5 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="text-xs text-slate-600">
+              <span class="font-semibold text-[#0F2744]">ეკონომიკური სტიმული:</span> დავის საფასური (ეტაპის 1.5%, იხდის მომჩივანი) ნაწილდება უმრავლესობაში მყოფ ექსპერტებზე + Slashing წილი. 4/1 კენჭისყრისას უმცირესობას ჩამოეჭრება გირაოს 25% (500 ₾).
+            </div>
+            <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+              <button id="btn-auto-vote" onclick="simulateRemainingVotes()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 transition disabled:opacity-50">სწრაფი კენჭისყრა (4 vs 1)</button>
+              <button id="btn-finalize-dispute" onclick="finalizeArbitration()" disabled class="px-4 py-2 rounded-xl text-xs font-bold bg-[#00A3E0] hover:bg-[#0088BC] disabled:bg-slate-300 disabled:text-slate-500 text-white shadow-sm transition">ვერდიქტის აღსრულება On-Chain</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base sm:text-lg font-bold text-[#0F2744]">მშენებლობის ეტაპები (Milestones)</h2>
+          <span class="text-xs font-medium text-slate-500 bg-white px-3 py-1 rounded-full border border-slate-200">სულ 3 ეტაპი • ავტომატური ესქროუ</span>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm opacity-90">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0 mt-0.5">✓</div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">ეტაპი 1</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">PAID (ჩარიცხულია)</span>
+                </div>
+                <h3 class="text-base font-bold text-[#0F2744] mt-1">საძირკვლის და ნულოვანი ციკლის სამუშაოები</h3>
+                <p class="text-xs text-slate-500 mt-1">მიწის სამუშაოები, ჰიდროიზოლაცია და ფუნდამენტის ფილის მოწყობა • დადასტურებულია ტექ. ზედამხედველის მიერ</p>
+              </div>
+            </div>
+            <div class="sm:text-right shrink-0">
+              <div class="text-lg font-extrabold text-[#0F2744]">120,000.00 ₾</div>
+              <div class="mono-code text-[11px] text-emerald-600 mt-0.5">TBC ISO20022 #TX-9012</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="milestone-2-card" class="bg-white rounded-2xl p-5 sm:p-6 border-2 border-[#00A3E0] shadow-md active-stage-glow transition-all">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-slate-100">
+            <div class="flex items-start gap-3.5">
+              <div class="w-11 h-11 rounded-xl bg-[#00A3E0] text-white flex items-center justify-center font-extrabold text-base shrink-0 shadow-sm">02</div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-bold uppercase tracking-wider text-[#00A3E0]">ეტაპი 2 • აქტიური სმარტ-კონტრაქტი</span>
+                  <span id="m2-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-[#0F2744] border border-sky-200">IN PROGRESS (მიმდინარე)</span>
+                </div>
+                <h3 class="text-lg font-bold text-[#0F2744] mt-1">1-ლი - მე-5 სართულების მონოლითური კარკასი</h3>
+                <p class="text-xs text-slate-600 mt-1">რკინა-ბეტონის სვეტები, რიგელები და გადახურვის ფილები • ვადა: 20 დეკემბერი, 2026</p>
+              </div>
+            </div>
+            <div class="sm:text-right shrink-0 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200/80">
+              <div class="text-xs text-slate-500">ეტაპის ღირებულება</div>
+              <div class="text-xl font-extrabold text-[#0F2744]">180,000.00 ₾</div>
+              <div id="m2-net-payout" class="text-xs font-semibold text-emerald-600 mt-0.5">გასაცემი: 180,000.00 ₾</div>
+            </div>
+          </div>
+
+          <div class="my-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex items-center justify-between md:justify-start gap-3">
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="delay-toggle" class="sr-only peer" onchange="toggleDelayPenalty()">
+                <div class="w-11 h-6 bg-slate-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+              </label>
+              <div>
+                <div class="text-xs font-bold text-[#0F2744]">ვადის გადაცილების სიმულაცია (+3 დღე)</div>
+                <div id="delay-subtext" class="text-[11px] text-slate-500">პირგასამტეხლო: 0.1% დღეში (0 ₾)</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs bg-white px-3 py-2 rounded-lg border border-slate-200">
+              <span class="text-slate-500">IPFS მტკიცებულება:</span>
+              <span id="ipfs-hash-display" class="mono-code font-semibold text-slate-400">ჯერ არ არის ატვირთული</span>
+            </div>
+          </div>
+
+          <div id="challenge-window-box" class="hidden mb-4 p-4 rounded-xl bg-amber-50 border border-amber-300">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-3">
+                <div class="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">⏱</div>
+                <div>
+                  <div class="text-sm font-bold text-amber-900">72-საათიანი Optimistic Challenge პერიოდი გააქტიურდა!</div>
+                  <p class="text-xs text-amber-800 mt-0.5">ტექნიკურმა ზედამხედველმა დაადასტურა სამუშაო. თუ დეველოპერი 72 სთ-ში არ გაასაჩივრებს, TBC API ავტომატურად გადარიცხავს თანხას. <em>(დემოში ტაიმერი აჩქარებულია: 10 წუთი = 1 წამი)</em></p>
+                </div>
+              </div>
+              <div id="challenge-timer" class="mono-code text-sm font-bold bg-white px-3 py-1.5 rounded-lg border border-amber-300 text-amber-900 shrink-0 text-center">⏳ 72:00:00</div>
+            </div>
+          </div>
+
+          <div id="m2-action-area" class="pt-2"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm opacity-75">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center font-bold shrink-0 mt-0.5">🔒</div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-bold uppercase tracking-wider text-slate-500">ეტაპი 3</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">LOCKED (დაბლოკილია TBC ბანკში)</span>
+                </div>
+                <h3 class="text-base font-bold text-slate-700 mt-1">ფასადის თბოიზოლაცია და მოპირკეთება</h3>
+                <p class="text-xs text-slate-500 mt-1">ალუმინის ვიტრაჟები, XPS თბოიზოლაცია და კომპოზიტური პანელები • გააქტიურდება ეტაპი 2-ის დახურვისთანავე</p>
+              </div>
+            </div>
+            <div class="sm:text-right shrink-0">
+              <div class="text-lg font-extrabold text-slate-700">150,000.00 ₾</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Escrow Reserved</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lg:col-span-4 bg-[#0A192F] text-slate-200 rounded-2xl border border-slate-800 shadow-xl overflow-hidden flex flex-col lg:sticky lg:top-24 max-h-[780px]">
+      <div class="p-4 bg-[#0F2744] border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span><h3 class="text-sm font-bold text-white">Live On-Chain & TBC API ჟურნალი</h3></div>
+        <span class="mono-code text-[11px] px-2 py-0.5 rounded bg-slate-800 text-[#00A3E0] border border-slate-700">ISO 20022</span>
+      </div>
+      <div class="px-4 py-2 bg-[#0D213B] border-b border-slate-800/80 flex items-center gap-2 text-[11px]">
+        <span class="text-slate-400">ნაკადი:</span>
+        <span class="px-2 py-0.5 rounded bg-sky-500/20 text-[#00A3E0] font-medium">Hyperledger Besu</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-medium">TBC OpenBanking</span>
+      </div>
+      <div id="audit-log-container" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs"></div>
+      <div class="p-3 bg-[#081324] border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400 mono-code">
+        <span>Validators: 4/4 (TBC, m²/Archi, პალატა, BuildTrust)</span>
+        <span class="text-emerald-400">~2s</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const ROLES = [
+  { id:'developer', shortName:'1) დეველოპერი (m²)', fullName:'დეველოპერი — m² Development', did:'did:besu:0x71C...9A21 (m² Corp)', icon:'m²',
+    hint:'თქვენ აკონტროლებთ პროექტის ბიუჯეტს. შეგიძლიათ დაადასტუროთ შესრულებული ეტაპი ან გახსნათ საარბიტრაჟო დავა.' },
+  { id:'subcontractor', shortName:'2) ქვეკონტრაქტორი', fullName:'ქვეკონტრაქტორი — შპს „მონოლით გრუპი“', did:'did:besu:0x3B9...4E10 (Monolith)', icon:'მგ',
+    hint:'ატვირთეთ შესრულებული სამუშაოს ტექნიკური დოკუმენტაცია და ფოტო-მტკიცებულებები (IPFS Hash) ეტაპის ჩასაბარებლად.' },
+  { id:'supervisor', shortName:'3) ტექ. ზედამხედველი', fullName:'ტექნიკური ზედამხედველი — ინჟ. გიორგი ბერიძე', did:'did:besu:0x9A4...11F8 (სერტ. #ENG-884)', icon:'გბ',
+    hint:'შეამოწმეთ ქვეკონტრაქტორის მიერ ატვირთული მტკიცებულებები და მოაწერეთ ხელი ტექნიკურ აქტს ციფრული გასაღებით.' },
+  { id:'arbitrators', shortName:'4) არბიტრები (5 Oracle)', fullName:'დამოუკიდებელი არბიტრები (5 Staked Engineers Panel)', did:'Oracle Pool: 10,000 ₾ Total Staked', icon:'⚖️',
+    hint:'დავის გახსნის შემდეგ მიეცით ხმა მტკიცებულებების საფუძველზე. 4/1 კენჭისყრისას უმცირესობაში დარჩენილ ექსპერტს ჩამოეჭრება გირაოს 25%.' },
+  { id:'bank', shortName:'5) TBC ბანკი (Node)', fullName:'TBC Bank — Escrow Custodian & Validator Node', did:'did:besu:0xTBC...0001 (Validator #1)', icon:'TBC',
+    hint:'ბანკი ინახავს ფიატურ ლარს ესქროუ ანგარიშზე და ასრულებს ISO 20022 გადარიცხვას სმარტ-კონტრაქტის სიგნალის მიღებისთანავე.' }
+];
+
+const INITIAL_ARBITRATORS = [
+  { id:1, name:'ლევან კვარაცხელია', license:'სერტ. #00412 • კონსტრუქტორი', stake:2000, vote:null, status:'active' },
+  { id:2, name:'ნინო მაისურაძე', license:'სერტ. #00893 • საინჟინრო ექსპერტი', stake:2000, vote:null, status:'active' },
+  { id:3, name:'დავით გოგიჩაიშვილი', license:'სერტ. #00219 • სამშენებლო აუდიტი', stake:2000, vote:null, status:'active' },
+  { id:4, name:'თამარ ჩხეიძე', license:'სერტ. #01104 • ხარისხის კონტროლი', stake:2000, vote:null, status:'active' },
+  { id:5, name:'ზურაბ ჯავახიშვილი', license:'სერტ. #00567 • გეოტექნიკოსი', stake:2000, vote:null, status:'active' }
+];
+
+const DISPUTE_FEE_RATE = 0.015;   // 1.5% ეტაპის ღირებულებიდან
+const EXPERTS_SHARE = 0.8;        // 80% ექსპერტებს, 20% პლატფორმას
+const TIMER_SPEED = 600;          // დემოში: 10 წუთი წამში
+
+function freshState() {
+  return {
+    currentRole:'subcontractor', stage2Status:'IN_PROGRESS', hasDelayPenalty:false,
+    penaltyDays:3, penaltyRate:0.001, stage2Amount:180000, ipfsHash:null,
+    blockNumber:1482910, blockHash:'0x8f4e9c2a5d11b8e904c3a21f6e8d44109271b04d',
+    lockedBalance:330000, paidBalance:120000, returnedToDeveloper:0, challengeSeconds:72*3600,
+    arbitrators: JSON.parse(JSON.stringify(INITIAL_ARBITRATORS)), disputeResolved:false
+  };
+}
+let state = freshState();
+let challengeInterval = null;
+
+function formatGEL(a) { return a.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' ₾'; }
+function generateHexHash(len = 40) { const c = '0123456789abcdef'; let r = '0x'; for (let i = 0; i < len; i++) r += c[Math.floor(Math.random() * 16)]; return r; }
+function getPenaltyAmount() { return state.hasDelayPenalty ? state.stage2Amount * state.penaltyRate * state.penaltyDays : 0; }
+function getNetPayoutAmount() { return state.stage2Amount - getPenaltyAmount(); }
+function getDisputeFee() { return state.stage2Amount * DISPUTE_FEE_RATE; }
+
+function showToast(title, message, type = 'info') {
+  const colors = { info:'bg-[#0F2744] border-[#00A3E0] text-white', success:'bg-emerald-900 border-emerald-400 text-white', warning:'bg-amber-900 border-amber-400 text-white', danger:'bg-rose-900 border-rose-400 text-white' };
+  const icons = { info:'ℹ️', success:'✅', warning:'⏳', danger:'⚖️' };
+  const t = document.createElement('div');
+  t.className = `pointer-events-auto p-3.5 rounded-xl border-l-4 shadow-xl ${colors[type]} transition-all duration-300`;
+  t.innerHTML = `<div class="flex items-start gap-2.5"><span class="text-base">${icons[type]}</span><div><div class="text-xs font-bold">${title}</div><div class="text-[11px] text-slate-200 mt-0.5">${message}</div></div></div>`;
+  document.getElementById('toast-container').appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transform = 'translateY(10px)'; setTimeout(() => t.remove(), 300); }, 4200);
+}
+
+function addAuditLog(source, title, details, isBankApi = false) {
+  state.blockNumber += 1;
+  state.blockHash = generateHexHash(40);
+  const timeStr = new Date().toTimeString().split(' ')[0];
+  const txHash = generateHexHash(16) + '...' + generateHexHash(6).slice(2);
+  const e = document.createElement('div');
+  e.className = `log-entry p-3 rounded-xl border ${isBankApi ? 'bg-emerald-950/30 border-emerald-800/60' : 'bg-[#0F2744]/80 border-slate-700/80'}`;
+  e.innerHTML = `
+    <div class="flex items-center justify-between gap-2 mb-1">
+      <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isBankApi ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/20 text-[#00A3E0]'}">${source}</span>
+      <span class="mono-code text-[10px] text-slate-400">${timeStr} • Block #${state.blockNumber.toLocaleString()}</span>
+    </div>
+    <div class="font-semibold text-white text-xs mt-1">${title}</div>
+    <div class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">${details}</div>
+    <div class="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between mono-code text-[10px] text-slate-400">
+      <span>TX: ${txHash}</span><span class="text-emerald-400">Gas: 0 GEL</span>
+    </div>`;
+  document.getElementById('audit-log-container').prepend(e);
+  updateKPIs();
+}
+
+// ---------- Challenge timer ----------
+function renderTimer() {
+  const el = document.getElementById('challenge-timer');
+  if (!el) return;
+  const s = Math.max(0, state.challengeSeconds);
+  const p = n => String(n).padStart(2, '0');
+  el.textContent = `⏳ ${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
+}
+function stopChallengeTimer() { clearInterval(challengeInterval); challengeInterval = null; }
+function startChallengeTimer() {
+  stopChallengeTimer();
+  state.challengeSeconds = 72 * 3600;
+  renderTimer();
+  challengeInterval = setInterval(() => {
+    state.challengeSeconds -= TIMER_SPEED;
+    renderTimer();
+    if (state.challengeSeconds <= 0) {
+      state.challengeSeconds = 0;
+      renderTimer();
+      executePayout('72-საათიანი Optimistic Challenge პერიოდი ამოიწურა პროტესტის გარეშე.');
+    }
+  }, 1000);
+}
+
+// ---------- Workflow ----------
+function switchRole(id) { state.currentRole = id; renderAll(); }
+
+function toggleDelayPenalty() {
+  const cb = document.getElementById('delay-toggle');
+  if (['PAID', 'REFUNDED', 'DISPUTED'].includes(state.stage2Status)) {
+    cb.checked = state.hasDelayPenalty;
+    showToast('ცვლილება შეუძლებელია', 'ეტაპი უკვე დახურულია ან დავაშია.', 'warning');
+    return;
+  }
+  state.hasDelayPenalty = cb.checked;
+  const penalty = getPenaltyAmount();
+  if (state.hasDelayPenalty) {
+    addAuditLog('Oracle SLA Monitor', 'დაფიქსირდა ვადის გადაცილება (+3 დღე)',
+      `სმარტ-კონტრაქტმა ავტომატურად დაიანგარიშა პირგასამტეხლო (0.1% × 3 დღე) = ${formatGEL(penalty)}.`);
+    showToast('SLA პირგასამტეხლო გააქტიურდა', `კონტრაქტორს ავტომატურად ჩამოეჭრება ${formatGEL(penalty)}`, 'warning');
+  } else {
+    addAuditLog('Oracle SLA Monitor', 'ვადის გადაცილების სიმულაცია გაუქმდა', 'ეტაპის ღირებულება დაბრუნდა სრულ ოდენობაზე (180,000.00 ₾).');
+  }
+  renderAll();
+}
+
+function submitMilestoneWork() {
+  if (state.stage2Status !== 'IN_PROGRESS') return;
+  state.stage2Status = 'SUBMITTED';
+  state.ipfsHash = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
+  addAuditLog('Subcontractor (Monolith)', 'ეტაპი 2 ჩაბარებულია შემოწმებაზე',
+    'ატვირთულია ფოტო-ფიქსაცია და ფარული სამუშაოების აქტი. IPFS Hash: QmYwAP...WnPbdG (SHA-256 ჰეში ჩაწერილია ჯაჭვზე)');
+  showToast('სამუშაო ჩაბარებულია', 'ახლა გადართეთ როლი „3) ტექ. ზედამხედველი“-ზე აქტის დასადასტურებლად.', 'info');
+  renderAll();
+}
+
+function signTechnicalAct() {
+  if (state.stage2Status !== 'SUBMITTED') return;
+  state.stage2Status = 'CHALLENGE_WINDOW';
+  startChallengeTimer();
+  addAuditLog('Tech Supervisor (Oracle)', 'ტექნიკური აქტი ხელმოწერილია (ECDSA)',
+    'ინჟინერმა გიორგი ბერიძემ დაადასტურა ეტაპი 2-ის შესრულება. ჩაირთო 72-საათიანი Optimistic Challenge ტაიმერი.');
+  showToast('ტექნიკური აქტი ხელმოწერილია', 'ჩაირთო 72-საათიანი დავის ფანჯარა. გადადით დეველოპერის როლზე ან დაელოდეთ ტაიმერს.', 'success');
+  renderAll();
+}
+
+function executePayout(reasonText = '72-საათიანი Optimistic ვადა ამოიწურა გასაჩივრების გარეშე.') {
+  if (state.stage2Status === 'PAID' || state.stage2Status === 'REFUNDED') return;
+  stopChallengeTimer();
+  const netPayout = getNetPayoutAmount();
+  const penalty = getPenaltyAmount();
+
+  state.stage2Status = 'PAID';
+  state.lockedBalance -= state.stage2Amount;
+  state.paidBalance += netPayout;
+  state.returnedToDeveloper = penalty;
+
+  addAuditLog('Smart Contract Engine', 'ეტაპი 2 დამტკიცებულია — გაიგზავნა გადახდის სიგნალი',
+    `${reasonText} გასაცემი თანხა: ${formatGEL(netPayout)}${penalty > 0 ? ` (დაკავებული პირგასამტეხლო: ${formatGEL(penalty)} დაუბრუნდა m²-ს)` : ''}.`);
+
+  setTimeout(() => {
+    addAuditLog('TBC Bank ISO 20022 API', `ავტომატური გადარიცხვა შესრულდა: ${formatGEL(netPayout)}`,
+      'მიმღები: შპს „მონოლით გრუპი“ (GE42TB7100000891234567) • რეფერენსი: #SC-2026-M2-048-M2', true);
+    if (penalty > 0) {
+      addAuditLog('TBC Bank ISO 20022 API', `პირგასამტეხლო დაუბრუნდა დეველოპერს: ${formatGEL(penalty)}`,
+        'მიმღები: m² Development • რეფერენსი: #SC-2026-M2-048-PEN', true);
+    }
+  }, 350);
+
+  showToast('თანხა ავტომატურად გადაირიცხა!', `TBC Bank API-მ გადარიცხა ${formatGEL(netPayout)} ქვეკონტრაქტორის ანგარიშზე.`, 'success');
+  renderAll();
+}
+
+function openDispute() {
+  if (state.stage2Status !== 'CHALLENGE_WINDOW') return;
+  state.stage2Status = 'DISPUTED';
+  stopChallengeTimer();
+  state.disputeResolved = false;
+  state.arbitrators = JSON.parse(JSON.stringify(INITIAL_ARBITRATORS));
+  addAuditLog('Developer (m² Corp)', '🚨 გაიხსნა საარბიტრაჟო დავა (Dispute Opened)',
+    `m² Development-მა გაასაჩივრა ეტაპი 2. თანხა (${formatGEL(state.stage2Amount)}) გაიყინა. დავის საფასური (1.5% = ${formatGEL(getDisputeFee())}) ეკისრება მომჩივანს. საკითხი გადაეცა 5 სტეიკერ ინჟინერს.`);
+  showToast('დავა გახსნილია!', 'გადართეთ როლი „4) არბიტრები (5 Oracle)“-ზე კენჭისყრის ჩასატარებლად.', 'danger');
+  renderAll();
+}
+
+function castArbitratorVote(arbId, choice) {
+  if (state.disputeResolved) return;
+  const arb = state.arbitrators.find(a => a.id === arbId);
+  if (!arb) return;
+  arb.vote = choice;
+  addAuditLog(`Oracle Arbitrator #${arb.id}`, `ხმა დაფიქსირდა: ${arb.name}`,
+    `არჩევანი: ${choice === 'contractor' ? 'გადაერიცხოს კონტრაქტორს' : 'დაუბრუნდეს დეველოპერს'} (გირაო: ${formatGEL(arb.stake)})`);
+  renderAll();
+}
+
+function simulateRemainingVotes() {
+  if (state.disputeResolved) return;
+  const preset = ['contractor', 'contractor', 'developer', 'contractor', 'contractor']; // 4 vs 1
+  state.arbitrators.forEach((arb, i) => { if (!arb.vote) arb.vote = preset[i]; });
+  addAuditLog('Oracle Network', 'ყველა 5 არბიტრის ხმა დაფიქსირდა ქსელში',
+    'კვორუმი შედგა (5/5). მზად არის კონსენსუსის დათვლისა და Slashing მექანიზმის აღსრულებისთვის.');
+  renderAll();
+}
+
+function finalizeArbitration() {
+  if (state.arbitrators.filter(a => a.vote !== null).length < 5 || state.disputeResolved) return;
+
+  const contractorVotes = state.arbitrators.filter(a => a.vote === 'contractor').length;
+  const developerVotes = 5 - contractorVotes;
+  const majorityChoice = contractorVotes > developerVotes ? 'contractor' : 'developer';
+  const minorityCount = Math.min(contractorVotes, developerVotes);
+
+  const fee = getDisputeFee();
+  const expertsPool = fee * EXPERTS_SHARE;
+  const platformShare = fee - expertsPool;
+
+  const slashingApplies = minorityCount === 1; // დოკუმენტის მიხედვით: მხოლოდ 4/1
+  let slashedTotal = 0;
+  state.arbitrators.forEach(arb => {
+    if (arb.vote === majorityChoice) arb.status = 'rewarded';
+    else if (slashingApplies) { const s = arb.stake * 0.25; arb.stake -= s; slashedTotal += s; arb.status = 'slashed'; }
+    else arb.status = 'minority';
+  });
+
+  const winners = state.arbitrators.filter(a => a.status === 'rewarded').length;
+  const bonus = Math.round((slashedTotal + expertsPool) / winners);
+  state.arbitrators.forEach(a => { if (a.status === 'rewarded') a.stake += bonus; });
+  state.disputeResolved = true;
+
+  addAuditLog('Staked Oracle Consensus', `არბიტრაჟი დასრულდა (${contractorVotes} vs ${developerVotes})`,
+    `გადაწყვეტილება: ${majorityChoice === 'contractor' ? 'კონტრაქტორის სასარგებლოდ' : 'დეველოპერის სასარგებლოდ'}. დავის საფასური ${formatGEL(fee)} (ექსპერტებს ${formatGEL(expertsPool)}, პლატფორმას ${formatGEL(platformShare)}). ` +
+    (slashingApplies ? `უმცირესობას ჩამოეჭრა ${formatGEL(slashedTotal)} (Slashing). ` : 'Slashing არ გამოიყენება (არა 4/1). ') +
+    `თითო გამარჯვებულს +${formatGEL(bonus)}.`);
+
+  if (majorityChoice === 'contractor') {
+    executePayout(`არბიტრაჟის ვერდიქტი (${contractorVotes}:${developerVotes} კონტრაქტორის სასარგებლოდ).`);
+  } else {
+    state.stage2Status = 'REFUNDED';
+    state.lockedBalance -= state.stage2Amount;
+    addAuditLog('TBC Bank ISO 20022 API', `თანხა დაუბრუნდა დეველოპერს: ${formatGEL(state.stage2Amount)}`,
+      'არბიტრაჟის ვერდიქტის საფუძველზე თანხა დაუბრუნდა m² Development-ს.', true);
+    showToast('ვერდიქტი აღსრულდა', `თანხა (${formatGEL(state.stage2Amount)}) დაუბრუნდა დეველოპერს (m²).`, 'warning');
+    renderAll();
+  }
+}
+
+function resetSimulation() {
+  stopChallengeTimer();
+  state = freshState();
+  document.getElementById('delay-toggle').checked = false;
+  document.getElementById('audit-log-container').innerHTML = '';
+  seedInitialLogs();
+  renderAll();
+  showToast('სიმულატორი განახლდა', 'სმარტ-კონტრაქტი დაბრუნდა საწყის მდგომარეობაში.', 'info');
+}
+
+// ---------- Rendering ----------
+function renderRoleTabs() {
+  document.getElementById('role-tabs').innerHTML = ROLES.map(role => {
+    const active = state.currentRole === role.id;
+    const alert = role.id === 'arbitrators' && state.stage2Status === 'DISPUTED' && !state.disputeResolved;
+    return `<button onclick="switchRole('${role.id}')" class="relative px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${active ? 'bg-[#00A3E0] text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800'}">
+      <span>${role.shortName}</span>${alert ? '<span class="w-2 h-2 rounded-full bg-rose-400 animate-ping"></span>' : ''}</button>`;
+  }).join('');
+  const r = ROLES.find(x => x.id === state.currentRole);
+  document.getElementById('role-badge-icon').textContent = r.icon;
+  document.getElementById('role-banner-title').textContent = r.fullName;
+  document.getElementById('role-banner-did').textContent = r.did;
+  document.getElementById('role-banner-hint').textContent = r.hint;
+}
+
+function updateKPIs() {
+  document.getElementById('kpi-locked').textContent = formatGEL(state.lockedBalance);
+  document.getElementById('kpi-paid').textContent = formatGEL(state.paidBalance);
+  document.getElementById('kpi-block-num').textContent = '#' + state.blockNumber.toLocaleString();
+  document.getElementById('kpi-block-hash').textContent = state.blockHash.slice(0, 10) + '...' + state.blockHash.slice(-6);
+
+  const penalty = getPenaltyAmount();
+  const pe = document.getElementById('kpi-penalty-amount');
+  pe.textContent = formatGEL(penalty);
+  pe.className = penalty > 0 ? 'font-bold text-amber-600' : 'font-semibold text-slate-700';
+
+  const re = document.getElementById('kpi-returned-dev');
+  const returned = state.returnedToDeveloper || 0;
+  re.textContent = formatGEL(returned);
+  re.className = returned > 0 ? 'font-bold text-emerald-600' : 'font-semibold text-slate-700';
+
+  const map = {
+    IN_PROGRESS:{ t:'ეტაპი 2 მიმდინარე', c:'bg-sky-100 text-[#0F2744]' },
+    SUBMITTED:{ t:'ელოდება ზედამხედველს', c:'bg-indigo-100 text-indigo-800' },
+    CHALLENGE_WINDOW:{ t:'72 სთ Challenge ფანჯარა', c:'bg-amber-100 text-amber-800' },
+    DISPUTED:{ t:'საარბიტრაჟო დავა', c:'bg-rose-100 text-rose-800' },
+    PAID:{ t:'ეტაპი 2 ანაზღაურებულია', c:'bg-emerald-100 text-emerald-800' },
+    REFUNDED:{ t:'თანხა დაბრუნებულია', c:'bg-slate-200 text-slate-800' }
+  };
+  const st = map[state.stage2Status];
+  const b = document.getElementById('kpi-status-badge');
+  b.textContent = st.t;
+  b.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${st.c}`;
+}
+
+function renderStepper() {
+  const S = state.stage2Status;
+  const steps = [
+    { num:'1', label:'ჩაბარება (IPFS)', actor:'ქვეკონტრაქტორი', done:['SUBMITTED','CHALLENGE_WINDOW','DISPUTED','PAID','REFUNDED'].includes(S), active:S === 'IN_PROGRESS' },
+    { num:'2', label:'ტექ. აქტის ხელმოწერა', actor:'ზედამხედველი', done:['CHALLENGE_WINDOW','DISPUTED','PAID','REFUNDED'].includes(S), active:S === 'SUBMITTED' },
+    { num:'3', label:'72 სთ / გასაჩივრება', actor:'დეველოპერი (m²)', done:['PAID','REFUNDED'].includes(S), active:['CHALLENGE_WINDOW','DISPUTED'].includes(S) },
+    { num:'4', label:'TBC API გადახდა', actor:'სმარტ-კონტრაქტი', done:['PAID','REFUNDED'].includes(S), active:false }
+  ];
+  document.getElementById('lifecycle-stepper').innerHTML = steps.map(s => `
+    <div class="p-2.5 rounded-xl border ${s.done ? 'bg-emerald-50/80 border-emerald-200' : s.active ? 'bg-sky-50 border-[#00A3E0]' : 'bg-slate-50 border-slate-200/70'}">
+      <div class="flex items-center justify-between mb-1">
+        <span class="w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center ${s.done ? 'bg-emerald-600 text-white' : s.active ? 'bg-[#00A3E0] text-white' : 'bg-slate-200 text-slate-600'}">${s.done ? '✓' : s.num}</span>
+        <span class="text-[10px] font-medium text-slate-500">${s.actor}</span>
+      </div>
+      <div class="font-bold text-[#0F2744] truncate">${s.label}</div>
+    </div>`).join('');
+}
+
+function renderMilestone2() {
+  const penalty = getPenaltyAmount();
+  const net = getNetPayoutAmount();
+  const S = state.stage2Status;
+
+  document.getElementById('delay-subtext').textContent = state.hasDelayPenalty
+    ? `პირგასამტეხლო: 0.1% × 3 დღე = -${formatGEL(penalty)}` : 'პირგასამტეხლო: 0.1% დღეში (0.00 ₾)';
+  const ne = document.getElementById('m2-net-payout');
+  ne.textContent = `გასაცემი: ${formatGEL(net)}`;
+  ne.className = penalty > 0 ? 'text-xs font-bold text-amber-600 mt-0.5' : 'text-xs font-semibold text-emerald-600 mt-0.5';
+
+  const ie = document.getElementById('ipfs-hash-display');
+  if (state.ipfsHash) { ie.textContent = state.ipfsHash.slice(0, 14) + '...' + state.ipfsHash.slice(-6); ie.className = 'mono-code font-semibold text-[#00A3E0]'; }
+  else { ie.textContent = 'ჯერ არ არის ატვირთული'; ie.className = 'mono-code font-semibold text-slate-400'; }
+
+  const card = document.getElementById('milestone-2-card');
+  const badge = document.getElementById('m2-status-badge');
+  document.getElementById('challenge-window-box').classList.toggle('hidden', S !== 'CHALLENGE_WINDOW');
+
+  const base = 'bg-white rounded-2xl p-5 sm:p-6 border-2 transition-all ';
+  const bb = 'px-2.5 py-0.5 rounded-full text-xs font-bold ';
+  if (S === 'PAID') { card.className = base + 'border-emerald-500 shadow-sm'; badge.className = bb + 'bg-emerald-100 text-emerald-800 border border-emerald-200'; badge.textContent = 'PAID (ჩარიცხულია TBC API-ით)'; }
+  else if (S === 'REFUNDED') { card.className = base + 'border-slate-400 shadow-sm'; badge.className = bb + 'bg-slate-200 text-slate-800'; badge.textContent = 'REFUNDED (დაუბრუნდა დეველოპერს)'; }
+  else if (S === 'DISPUTED') { card.className = base + 'border-rose-500 shadow-md'; badge.className = bb + 'bg-rose-100 text-rose-800 border border-rose-200'; badge.textContent = 'DISPUTED (გადაცემულია არბიტრაჟზე)'; }
+  else if (S === 'CHALLENGE_WINDOW') { card.className = base + 'border-amber-400 shadow-md'; badge.className = bb + 'bg-amber-100 text-amber-900 border border-amber-300'; badge.textContent = '72H CHALLENGE WINDOW'; }
+  else if (S === 'SUBMITTED') { card.className = base + 'border-indigo-400 shadow-md'; badge.className = bb + 'bg-indigo-100 text-indigo-800 border border-indigo-200'; badge.textContent = 'SUBMITTED (ელოდება ზედამხედველს)'; }
+  else { card.className = base + 'border-[#00A3E0] shadow-md active-stage-glow'; badge.className = bb + 'bg-sky-100 text-[#0F2744] border border-sky-200'; badge.textContent = 'IN PROGRESS (მიმდინარე)'; }
+
+  document.getElementById('delay-toggle').disabled = ['PAID', 'REFUNDED', 'DISPUTED'].includes(S);
+
+  let html = '';
+  const role = state.currentRole;
+  if (S === 'PAID') {
+    html = `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs text-emerald-900"><span class="font-bold">✅ ეტაპი 2 წარმატებით დაიხურა. TBC ბანკმა გადარიცხა ${formatGEL(net)}.</span><span class="mono-code text-emerald-700">Settlement Finalized</span></div>`;
+  } else if (S === 'REFUNDED') {
+    html = `<div class="p-3.5 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-between text-xs text-slate-800"><span class="font-bold">↩️ არბიტრაჟის გადაწყვეტილებით ${formatGEL(state.stage2Amount)} დაუბრუნდა m² Development-ს.</span><span class="mono-code">Dispute Closed</span></div>`;
+  } else if (role === 'subcontractor') {
+    html = S === 'IN_PROGRESS'
+      ? `<div class="flex flex-col sm:flex-row items-center justify-between gap-3"><span class="text-xs text-slate-600">მზად ხართ ჩააბაროთ 1-ლი - მე-5 სართულების მონოლითური კარკასი?</span>
+         <button onclick="submitMilestoneWork()" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#00A3E0] hover:bg-[#0088BC] text-white text-xs font-bold shadow-sm transition">⬆ სამუშაოს ჩაბარება და მტკიცებულებების ატვირთვა (IPFS Hash)</button></div>`
+      : `<div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">მტკიცებულებები ატვირთულია. გადართეთ სხვა როლზე პროცესის გასაგრძელებლად.</div>`;
+  } else if (role === 'supervisor') {
+    if (S === 'SUBMITTED') html = `<div class="flex flex-col sm:flex-row items-center justify-between gap-3"><span class="text-xs text-slate-600">IPFS დოკუმენტაცია და ბეტონის ლაბორატორიული ტესტი შემოწმებულია.</span>
+      <button onclick="signTechnicalAct()" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition">✍ ტექნიკური აქტის ციფრული ხელმოწერა</button></div>`;
+    else if (S === 'IN_PROGRESS') html = `<div class="text-xs text-amber-700 bg-amber-50 p-3 rounded-xl border border-amber-200">ქვეკონტრაქტორს ჯერ არ აუტვირთავს სამუშაოს მტკიცებულებები. გადართეთ „2) ქვეკონტრაქტორი“-ზე.</div>`;
+    else html = `<div class="text-xs text-emerald-700 bg-emerald-50 p-3 rounded-xl border border-emerald-200">✓ თქვენ უკვე მოაწერეთ ხელი ტექნიკურ აქტს.</div>`;
+  } else if (role === 'developer') {
+    html = S === 'CHALLENGE_WINDOW'
+      ? `<div class="flex flex-col sm:flex-row items-center justify-between gap-3"><span class="text-xs text-slate-700 font-medium">აირჩიეთ დეველოპერის მოქმედება 72-საათიან ფანჯარაში:</span>
+         <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+           <button onclick="executePayout('დეველოპერმა (m²) ვადაზე ადრე დაადასტურა შესრულება.')" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">✓ დადასტურება / გადახდა (${formatGEL(net)})</button>
+           <button onclick="openDispute()" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">⚖️ გასაჩივრება (საფასური: ${formatGEL(getDisputeFee())})</button>
+         </div></div>`
+      : S === 'DISPUTED'
+        ? `<div class="text-xs text-rose-700 bg-rose-50 p-3 rounded-xl border border-rose-200">დავა გახსნილია. ელოდეთ არბიტრების ვერდიქტს.</div>`
+        : `<div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">დეველოპერის გადაწყვეტილება აქტიურდება მას შემდეგ, რაც ქვეკონტრაქტორი ჩააბარებს სამუშაოს და ზედამხედველი მოაწერს ხელს.</div>`;
+  } else if (role === 'arbitrators') {
+    html = S === 'DISPUTED'
+      ? `<div class="text-xs text-rose-700 bg-rose-50 p-3 rounded-xl border border-rose-200 font-medium">⬆️ გამოიყენეთ ზემოთ მოცემული საარბიტრაჟო პანელი 5 ინჟინრის ხმის მისაცემად.</div>`
+      : `<div class="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">ამჟამად აქტიური დავა არ არის. პანელი ირთვება, როცა დეველოპერი გაასაჩივრებს ტექნიკურ აქტს.</div>`;
+  } else if (role === 'bank') {
+    html = S === 'CHALLENGE_WINDOW'
+      ? `<div class="flex flex-col sm:flex-row items-center justify-between gap-3"><span class="text-xs text-slate-600">TBC Bank Validator Node: შეგიძლიათ დაასრულოთ 72-საათიანი ტაიმერი ახლავე:</span>
+         <button onclick="executePayout('72-საათიანი Optimistic Challenge პერიოდი ამოიწურა პროტესტის გარეშე.')" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0F2744] hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition">⏩ 72 სთ-ის სიმულაცია / ავტომატური გადახდა</button></div>`
+      : `<div class="text-xs text-slate-600 bg-sky-50/70 p-3 rounded-xl border border-sky-200">TBC Bank Escrow API მზადყოფნაშია. თანხა (${formatGEL(state.lockedBalance)}) დაცულია სპეციალურ ანგარიშზე.</div>`;
+  }
+
+  if (S === 'CHALLENGE_WINDOW' && role !== 'bank') {
+    html += `<div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs"><span class="text-slate-400">სადემონსტრაციო მალსახმობი:</span>
+      <button onclick="executePayout('72-საათიანი Optimistic Challenge პერიოდი ამოიწურა პროტესტის გარეშე.')" class="text-[#00A3E0] hover:underline font-semibold">⏩ 72 სთ-ის სიმულაცია / ავტომატური გადახდა →</button></div>`;
+  }
+  document.getElementById('m2-action-area').innerHTML = html;
+  renderTimer();
+}
+
+function renderArbitrationPanel() {
+  const panel = document.getElementById('arbitration-panel');
+  const show = state.stage2Status === 'DISPUTED' || state.disputeResolved || state.currentRole === 'arbitrators';
+  panel.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  document.getElementById('dispute-amount-display').textContent = formatGEL(state.stage2Amount);
+  const fee = getDisputeFee();
+  document.getElementById('dispute-fee-display').textContent = formatGEL(fee);
+  document.getElementById('dispute-fee-experts').textContent = formatGEL(fee * EXPERTS_SHARE);
+  document.getElementById('dispute-fee-platform').textContent = formatGEL(fee * (1 - EXPERTS_SHARE));
+
+  const badge = document.getElementById('dispute-badge');
+  if (state.disputeResolved) { badge.textContent = 'ვერდიქტი აღსრულებულია'; badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500 text-white'; }
+  else if (state.stage2Status === 'DISPUTED') { badge.textContent = 'აქტიური დავა (კენჭისყრა)'; badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500 text-white'; }
+  else { badge.textContent = 'მოლოდინის რეჟიმი'; badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-600 text-slate-200'; }
+
+  const voting = state.stage2Status === 'DISPUTED' && !state.disputeResolved;
+  document.getElementById('btn-auto-vote').disabled = !voting;
+  document.getElementById('btn-finalize-dispute').disabled = !(voting && state.arbitrators.every(a => a.vote !== null));
+
+  document.getElementById('arbitrators-list').innerHTML = state.arbitrators.map(arb => {
+    let pill = '';
+    if (arb.status === 'slashed') pill = `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-300">Slashing: -500 ₾</span>`;
+    else if (arb.status === 'rewarded') pill = `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-300">ჯილდო + Fee დაერიცხა</span>`;
+    else if (arb.status === 'minority') pill = `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-300">უმცირესობა (Slashing გარეშე)</span>`;
+    const border = arb.status === 'slashed' ? 'border-rose-300 bg-rose-50/30' : arb.status === 'rewarded' ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-200';
+    const dis = !voting ? 'disabled' : '';
+    return `<div class="bg-white p-3.5 rounded-xl border ${border} flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-sm text-[#0F2744]">${arb.name}</span>
+          <span class="mono-code text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">Stake: ${formatGEL(arb.stake)}</span>${pill}
+        </div>
+        <div class="text-xs text-slate-500 mt-0.5">${arb.license}</div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="castArbitratorVote(${arb.id}, 'contractor')" ${dis} class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${arb.vote === 'contractor' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500 disabled:opacity-50'}">გადაერიცხოს კონტრაქტორს</button>
+        <button onclick="castArbitratorVote(${arb.id}, 'developer')" ${dis} class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${arb.vote === 'developer' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:border-rose-500 disabled:opacity-50'}">დაუბრუნდეს დეველოპერს</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderAll() { renderRoleTabs(); updateKPIs(); renderStepper(); renderMilestone2(); renderArbitrationPanel(); }
+
+function seedInitialLogs() {
+  addAuditLog('Smart Contract Deploy', 'კონტრაქტი #SC-2026-M2-048 გააქტიურდა',
+    'მხარეები: m² Development & შპს „მონოლით გრუპი“ • 3 ეტაპი • პირგასამტეხლო: 0.1%/დღე.');
+  addAuditLog('TBC Bank ISO 20022 API', 'ესქროუ ანგარიშზე დაიბლოკა 450,000.00 ₾',
+    'IBAN: GE89TB7000000360800912 • ეტაპი 1 (120,000 ₾) უკვე ანაზღაურებულია.', true);
+}
+
+window.onload = function () { seedInitialLogs(); renderAll(); };
+</script>
+</body>
+</html>
